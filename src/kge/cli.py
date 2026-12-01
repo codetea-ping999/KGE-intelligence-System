@@ -2,7 +2,7 @@
 
 ``kge --json <command>`` prints one JSON document on stdout instead of text, for use from
 other programs. Exit codes: 0 success; 1 a check failed or the item was not found (qa,
-audit verify, show); 2 the request was refused or invalid (review rules, ontology mismatch,
+audit verify, show, impact); 2 the request was refused or invalid (review rules, ontology mismatch,
 bad input files, usage errors). Errors go to stderr, as ``{"error": {...}}`` with --json.
 """
 
@@ -32,7 +32,7 @@ from kge.extract import (
     RuleExtractor,
 )
 from kge.llm_claude import LLMError
-from kge.models import Assertion, CandidateState, SourceKind
+from kge.models import Assertion, CandidateState, EpistemicType, SourceKind
 from kge.ontology import Ontology
 from kge.pipeline import Engine, ReviewError
 from kge.store import OntologyMismatch, UnauthorizedCommit
@@ -166,17 +166,77 @@ def cmd_candidates(args: argparse.Namespace) -> int:
 
 
 def cmd_show(args: argparse.Namespace) -> int:
+    """No id: list knowledge by epistemic type. C...: a candidate. A...: an assertion."""
+    from kge import views
+
     e = _engine(args)
+    if args.id is None:
+        return _show_knowledge(args, e)
     if args.id.startswith("C"):
         sc = e.store.get_candidate(args.id)
         if sc is None:
             return _not_found(args, f"unknown candidate {args.id}")
-        _print_json(sc.model_dump(mode="json"))
+        if args.json:
+            _print_json(sc.model_dump(mode="json"))
+        else:
+            print(views.candidate_card(e.store, sc))
     else:
         hist = e.store.history(args.id)
         if not hist:
             return _not_found(args, f"unknown assertion {args.id}")
-        _print_json([h.model_dump(mode="json") for h in hist])
+        if args.json:
+            _print_json([h.model_dump(mode="json") for h in hist])
+        else:
+            print(views.assertion_card(e.store, hist))
+    return 0
+
+
+def _show_knowledge(args: argparse.Namespace, e: Engine) -> int:
+    from kge import views
+
+    at = dt.datetime.fromisoformat(args.as_of) if args.as_of else None
+    if args.all:
+        if args.as_of_changeset is not None or at is not None:
+            raise InputError("--all lists every version; it cannot be combined with --as-of*")
+        rows = [h[-1] for h in map(e.store.history, e.store.assertion_ids()) if h]
+    else:
+        rows = e.store.snapshot(args.as_of_changeset, at, include_hypotheses=True)
+    types = set(args.type or [])
+    rows = [
+        a
+        for a in rows
+        if (not types or a.epistemic_type.value in types)
+        and (not args.subject or e.store.label(a.subject) == args.subject)
+        and (not args.predicate or a.predicate == args.predicate)
+    ]
+    if args.json:
+        doc = interchange.knowledge(e.store, args.as_of_changeset, at, include_hypotheses=True)
+        if args.all:
+            doc.assertions = [interchange._record(e.store, a) for a in rows]
+        else:
+            keep = {a.id for a in rows}
+            doc.assertions = [a for a in doc.assertions if a.id in keep]
+        _print_json(doc)
+        return 0
+    print(views.knowledge_table(e.store, rows, with_status=args.all))
+    return 0
+
+
+def cmd_review(args: argparse.Namespace) -> int:
+    """Decide pending candidates one at a time (human review)."""
+    from kge import views
+
+    e = _engine(args)
+    session = views.ReviewSession(
+        e,
+        args.reviewer,
+        read=lambda: sys.stdin.readline() or None,
+        out=sys.stderr if args.json else sys.stdout,  # stdout carries only the JSON result
+    )
+    queue = views.review_queue(e.store, args.ids, args.llm_only)
+    summary = session.run(queue)
+    if args.json:
+        _print_json(summary.to_dict())
     return 0
 
 
@@ -239,16 +299,25 @@ def cmd_diff(args: argparse.Namespace) -> int:
 
 
 def cmd_impact(args: argparse.Namespace) -> int:
+    from kge import views
+
     e = _engine(args)
+    if e.store.get_assertion(args.id) is None:
+        return _not_found(args, f"unknown assertion {args.id}")
     rep = e.impact(args.id)
+    tree = views.impact_tree(e.store, rep)
     if args.json:
-        _print_json(rep)
+        _print_json({**dataclasses.asdict(rep), "tree": tree.to_dict()})
         return 0
-    for item in rep.dependents:
-        a = e.store.get_assertion(item.assertion_id)
-        assert a is not None
-        print(f"depth {item.depth} via {item.via}: {_fmt(e, a)}")
-    print("entities: " + ", ".join(f"{x}:{e.store.label(x)}" for x in rep.entities))
+    if args.flat:
+        for item in rep.dependents:
+            a = e.store.get_assertion(item.assertion_id)
+            assert a is not None
+            print(f"depth {item.depth} via {item.via}: {_fmt(e, a)}")
+        print("entities: " + ", ".join(f"{x}:{e.store.label(x)}" for x in rep.entities))
+        return 0
+    entities = [f"{x}:{e.store.label(x)}" for x in rep.entities]
+    print(views.render_tree(tree, entities))
     return 0
 
 
@@ -527,9 +596,35 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--state", default="pending", choices=[*CandidateState, "all"])
     s.set_defaults(func=cmd_candidates)
 
-    s = sub.add_parser("show", help="show a candidate (C...) or an assertion's history (A...)")
-    s.add_argument("id")
+    s = sub.add_parser(
+        "show",
+        help="list knowledge as fact / inference / hypothesis, or show one candidate (C...)"
+        " or assertion (A...)",
+    )
+    s.add_argument("id", nargs="?", help="a candidate or assertion id; omit to list knowledge")
+    s.add_argument(
+        "--type",
+        action="append",
+        choices=[t.value for t in EpistemicType],
+        help="only this epistemic type (repeatable)",
+    )
+    s.add_argument("--subject")
+    s.add_argument("--predicate")
+    s.add_argument("--as-of-changeset", type=int)
+    s.add_argument("--as-of", help="ISO 8601 transaction time")
+    s.add_argument(
+        "--all", action="store_true", help="also retracted / superseded (latest version of each)"
+    )
     s.set_defaults(func=cmd_show)
+
+    s = sub.add_parser(
+        "review",
+        help="review pending candidates one at a time: accept, reject or skip (human only)",
+    )
+    s.add_argument("ids", nargs="*", help="candidates to review (default: every pending one)")
+    s.add_argument("--reviewer", required=True, help="human:<name>")
+    s.add_argument("--llm-only", action="store_true", help="only candidates extracted by an LLM")
+    s.set_defaults(func=cmd_review)
 
     for name, func in (("accept", cmd_accept), ("reject", cmd_reject)):
         s = sub.add_parser(name, help=f"{name} a pending candidate (human review)")
@@ -555,8 +650,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("target", type=int)
     s.set_defaults(func=cmd_diff)
 
-    s = sub.add_parser("impact", help="what depends on an assertion")
+    s = sub.add_parser("impact", help="what depends on an assertion, as a tree")
     s.add_argument("id")
+    s.add_argument("--flat", action="store_true", help="one line per dependent (old format)")
     s.set_defaults(func=cmd_impact)
 
     s = sub.add_parser("retract", help="retract an assertion and its dependent inferences")
