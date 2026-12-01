@@ -1,0 +1,194 @@
+"""AC13: a static, read-only HTML report (`kge report`).
+
+The report keeps facts, inferences and hypotheses in separate sections; shows source,
+recorded time, validity period and confidence for every item; surfaces schema issues,
+duplicates and conflicts; shows LLM output that is not human-approved only in a separate,
+clearly unconfirmed staging section; is one self-contained file that needs no network; and
+is byte-identical for the same store state."""
+
+import re
+from html.parser import HTMLParser
+from pathlib import Path
+
+from conftest import ROOT, bootstrap, cand, doc, ingest_specs, llm, rule
+from kge import report
+from kge.cli import main
+from kge.models import EpistemicType
+from kge.pipeline import Engine
+
+
+def _sections(page: str) -> dict[str, str]:
+    """Text of each <section id=...> up to the next one (nested sections are cut off)."""
+    parts = page.split('<section id="')[1:]
+    return {p.split('"', 1)[0]: p for p in parts}
+
+
+def _rich(engine: Engine) -> dict[str, list[str]]:
+    """Facts, inferences, a hypothesis, pending LLM candidates and a pending conflict."""
+    bootstrap(engine)
+    engine.reasoner.run()
+    ingest_specs(
+        engine,
+        "memo",
+        "メモ: 田中アリスはいずれ転職するかもしれない。",
+        lambda s: [
+            cand(
+                s,
+                "田中アリス",
+                "works_in_region",
+                "ヨーロッパ",
+                etype=EpistemicType.HYPOTHESIS,
+                valid_from="2030-01-01",
+            )
+        ],
+    )
+    news = engine.ingest("news", doc("news_2026.txt"), llm(engine)).pending
+    conflict = ingest_specs(
+        engine,
+        "x",
+        "台帳",
+        lambda s: [cand(s, "Acme社", "founded_in", "2006", datatype="xsd:gYear")],
+    ).pending
+    return {"news": news, "conflict": conflict}
+
+
+def test_three_epistemic_types_are_separate_sections_with_provenance(engine) -> None:  # type: ignore[no-untyped-def]
+    _rich(engine)
+    page = report.render(engine.store)
+    sec = _sections(page)
+    active = engine.store.active(include_hypotheses=True)
+    assert {a.epistemic_type for a in active} == set(EpistemicType)
+    for a in active:
+        here = sec[a.epistemic_type.value]
+        assert f'<tr id="{a.id}" class="{a.epistemic_type.value}">' in here
+        others = [sec[t.value] for t in EpistemicType if t is not a.epistemic_type]
+        assert all(f'<tr id="{a.id}"' not in o for o in others)
+        row = here.split(f'<tr id="{a.id}"', 1)[1].split("</tr>", 1)[0]
+        assert a.recorded_at.isoformat(timespec="seconds") in row
+        assert f"{a.confidence:.4g}" in row
+        if a.valid_from:
+            assert a.valid_from.isoformat() in row
+        if a.justification:  # inference: rule and premises, linked
+            assert a.justification.rule_id in row
+            assert all(f'href="#{p}"' in row for p in a.justification.premise_ids)
+        else:  # fact / hypothesis: document, version and quote
+            ev = a.evidence[0]
+            assert f"{ev.source_id} v{ev.source_version}" in row
+
+
+def test_unconfirmed_llm_output_only_in_staging(engine) -> None:  # type: ignore[no-untyped-def]
+    ids = _rich(engine)
+    sec = _sections(report.render(engine.store))
+    confirmed = "".join(sec[t.value] for t in EpistemicType)
+    for cid in ids["news"]:
+        assert f'<tr id="{cid}" class="pending">' in sec["staging"]
+        assert cid not in confirmed
+    assert "LLM抽出" in sec["staging"] and "未確定の候補" in sec["staging"]
+    # LLM-extracted knowledge in the confirmed sections shows its human approver
+    engine.accept(ids["news"][0], "human:alice", "本文で確認")
+    sec = _sections(report.render(engine.store))
+    aid = engine.store.get_candidate(ids["news"][0]).assertion_id
+    a = engine.store.get_assertion(aid)
+    row = sec[a.epistemic_type.value].split(f'<tr id="{aid}"', 1)[1].split("</tr>", 1)[0]
+    assert "LLM抽出" in row and "human:alice" in row
+
+
+def test_duplicates_conflicts_and_failed_checks_are_surfaced(engine) -> None:  # type: ignore[no-untyped-def]
+    ids = _rich(engine)
+    dup = ingest_specs(
+        engine,
+        "news-copy",
+        doc("news_2026.txt"),
+        lambda s: [
+            cand(
+                s,
+                "田中アリス",
+                "works_for",
+                "Acme社",
+                by="llm:test",
+                confidence=0.5,
+                valid_from="2019-04-01",
+            )
+        ],
+        ident="llm:test",
+    ).pending
+    quality = _sections(report.render(engine.store))["quality"]
+    [cid] = ids["conflict"]
+    old = engine.store.get_candidate(cid).report.conflicts_with[0]
+    assert re.search(rf'href="#{cid}".*?矛盾.*?CONFLICT_FUNCTIONAL.*?href="#{old}"', quality)
+    dup_of = engine.store.get_candidate(dup[0]).report.duplicate_of
+    assert re.search(rf'href="#{dup[0]}".*?重複.*?DUPLICATE_EXACT.*?href="#{dup_of}"', quality)
+    for name in ("audit_chain_intact", "schema_conformance", "no_active_conflicts"):
+        assert name in quality
+    # a failing quality check is shown as NG and counted in the summary
+    engine.store.conn.execute("DROP TRIGGER audit_no_update")  # tamper, as in AC9
+    engine.store.conn.execute("UPDATE audit_log SET payload = '{}' WHERE seq = 1")
+    page = report.render(engine.store)
+    assert re.search(r"NG</span></td><td><code>audit_chain_intact", page)
+    assert re.search(r'class="tile ng".*?<b>1</b>', page)
+
+
+def test_report_is_self_contained_and_escapes_content(engine) -> None:  # type: ignore[no-untyped-def]
+    ingest_specs(
+        engine,
+        'evil"<x>',
+        "<script>alert(1)</script>は<img src=x onerror=alert(2)>に勤務している。",
+        lambda s: [cand(s, "<script>alert(1)</script>", "works_for", "<img src=x onerror=1>")],
+    )
+    page = report.render(engine.store)
+    assert "<script" not in page.lower()
+    assert "<img" not in page.lower()
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in page
+    # nothing is loaded from elsewhere: no scripts, stylesheets, images, fonts or frames
+    for pattern in (r"<link", r"<[^>]*\ssrc=", r"url\(", r"@import", r'href="(?!#)'):
+        assert not re.search(pattern, page), pattern
+
+    class Check(HTMLParser):
+        ids: list[str] = []
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            self.ids += [v for k, v in attrs if k == "id" and v]
+
+    p = Check()
+    p.feed(page)
+    assert len(p.ids) == len(set(p.ids))  # anchors are unique
+
+
+def test_same_state_gives_identical_bytes_and_as_of(engine) -> None:  # type: ignore[no-untyped-def]
+    def rows(page: str) -> set[str]:
+        sec = _sections(page)
+        return {m for t in EpistemicType for m in re.findall(r'<tr id="(A\d+)"', sec[t.value])}
+
+    bootstrap(engine)
+    first = report.render(engine.store)
+    assert report.render(engine.store) == first
+    head = engine.store.head()
+    engine.ingest("registry", doc("registry_v2.txt"), rule(engine))
+    later = report.render(engine.store)
+    assert later != first and rows(later) != rows(first)
+    past = report.render(engine.store, as_of_changeset=head)
+    assert rows(past) == rows(first)
+    assert f"チェンジセット #{head} 時点の知識です" in past
+
+
+def test_cli_writes_reproducible_report(tmp_path: Path, capsys) -> None:  # type: ignore[no-untyped-def]
+    pages = []
+    for run in ("a", "b"):
+        db = tmp_path / f"{run}.db"
+        assert main(["demo", "--db", str(db)]) == 0
+        out = tmp_path / run / "report.html"
+        args = ["--db", str(db), "--ontology", str(ROOT / "fixtures/ontology/base_v2.yaml")]
+        assert main([*args, "report", "--out", str(out)]) == 0
+        pages.append(out.read_bytes())
+    assert pages[0] == pages[1]
+    assert pages[0].startswith(b"<!doctype html>")
+    capsys.readouterr()
+    assert main([*args, "--json", "report", "--out", str(tmp_path / "j.html")]) == 0
+    assert '"wrote"' in capsys.readouterr().out
+
+
+def test_python_api_gives_the_same_report(engine) -> None:  # type: ignore[no-untyped-def]
+    from kge.api import KnowledgeGraph
+
+    _rich(engine)
+    assert KnowledgeGraph(engine).report_html() == report.render(engine.store)

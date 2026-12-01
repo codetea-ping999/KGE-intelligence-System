@@ -217,5 +217,13 @@ class KnowledgeGraph:
     def export_audit(self) -> AuditDoc:
         return interchange.audit_log(self.store)
 
+    def report_html(
+        self, as_of_changeset: int | None = None, as_of: dt.datetime | None = None
+    ) -> str:
+        """The static, read-only HTML report (same as ``kge report``)."""
+        from kge import report
+
+        return report.render(self.store, as_of_changeset, as_of)
+
 
 __all__ = ["ExtractorName", "KnowledgeGraph"]

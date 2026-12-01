@@ -83,6 +83,24 @@ A00001 田中アリス --works_for--> Acme社 [2019-04-01〜] (fact, conf=0.95)
 影響: 依存する推論 3 件（取り消すと同じチェンジセットで連鎖して取り消されます）
 ```
 
+### 静的 HTML レポート（読み取り専用）
+
+```
+uv run kge report                                   # build/report.html に書き出す
+make report                                         # デモのデータベースから build/report.html を作る
+uv run kge report --as-of-changeset 5 --out build/cs5.html   # 過去の時点の知識
+```
+
+`kge report` は知識ストアの内容を1つの HTML ファイルにまとめます。CSS は埋め込み、スクリプトや外部の画像・フォント・スタイルシートは使わないので、ネットワークのない環境でもファイルを開くだけで読めます。同じストアの状態からは同じバイト列が出ます（生成時刻は書かず、表示しているチェンジセットで時点を示します）。
+
+- 先頭に事実・推論・仮説の件数、レビュー待ちの件数、品質チェックの NG 数を出します。
+- 「品質と検証」に品質チェック（`kge qa` と同じ不変条件）の結果、確定知識のスキーマ違反と同時期の矛盾、レビュー待ち候補の検証の指摘（重複・矛盾・スキーマなど、関係する確定知識へのリンクつき）を出します。
+- 「確定知識」は事実・推論・仮説を別々の節に分け、色だけでなく見出しとラベルでも区別します。各項目に信頼度、有効期間、記録時刻とチェンジセット、出典（文書と版と引用、推論ならルールと前提へのリンク）、抽出者と承認者、その知識に依存する推論を出します。LLM が抽出した知識は「LLM抽出」の印と承認した人を示します。
+- 「レビュー待ち（未確定）」は確定知識とは別の節で、確定していないことを明示します。LLM の出力は人が承認するまでここにだけ現れます。
+- 「変更履歴」はチェンジセットの一覧です。
+
+`--as-of-changeset` / `--as-of` は確定知識の節だけを過去の時点にします。品質と検証、レビュー待ちは常に現在の状態です。変更は CLI（`kge review` など）で行い、レポートからは変更できません。Python からは `KnowledgeGraph.report_html()` で同じ HTML を得られます。
+
 ## RDF / PROV-O 形式での出力
 
 ```bash
@@ -239,6 +257,7 @@ JSON Schema は [`schemas/kge-interchange-v1.json`](schemas/kge-interchange-v1.j
 | AC9 | 監査ログと改ざん検知 | `tests/test_ac9_audit.py` |
 | AC10, AC11 | 再現性、品質ゲート、CLI 一連操作 | `tests/test_ac10_ac11_reproducibility_qa.py` |
 | AC12 | CLI でのレビュー・一覧・影響ツリー（表と JSON、判断ごとの監査） | `tests/test_ac12_cli_review.py` |
+| AC13 | 静的 HTML レポート（種別ごとの節、出典と時刻、品質の指摘、未確定候補の分離、自己完結、再現性） | `tests/test_ac13_html_report.py` |
 | フェーズ6 | RDF/PROV-O 出力、Claude API 接続と録画 | `tests/test_phase6_export.py`, `tests/test_phase6_claude_adapter.py` |
 | フェーズ7a | クラス階層、プロパティ特性、カーディナリティ、OWL 出力 | `tests/test_ontology_semantics.py` |
 | フェーズ7b | オントロジーの版管理、影響分析、承認つきの移行 | `tests/test_ontology_versioning.py` |
@@ -264,6 +283,7 @@ src/kge/qa.py             品質指標・不変条件チェック・golden 回�
 src/kge/export.py         RDF (Turtle) / PROV-O 出力
 src/kge/llm_claude.py     Claude API アダプタと応答の録画
 src/kge/views.py          端末向けの表示（知識の表・候補カード・影響ツリー）と対話レビュー
+src/kge/report.py         静的 HTML レポート（kge report）
 src/kge/demo.py, cli.py   参照シナリオと CLI
 fixtures/                 デモ文書（架空データ）、録画済み LLM 応答、golden スナップショット
 ```

@@ -413,6 +413,20 @@ def cmd_export(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_report(args: argparse.Namespace) -> int:
+    """Write the static, read-only HTML report (no network, no scripts)."""
+    from kge import report
+
+    store = _engine(args).store
+    at = dt.datetime.fromisoformat(args.as_of) if args.as_of else None
+    page = report.render(store, args.as_of_changeset, at, title=args.title)
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(page, encoding="utf-8")
+    _emit(args, {"wrote": str(out), "bytes": len(page.encode())}, f"wrote {out}")
+    return 0
+
+
 def cmd_ontology(args: argparse.Namespace) -> int:
     if args.action == "show":
         onto = Ontology.load(args.ontology)
@@ -715,6 +729,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     s.add_argument("--out", help="write to a file instead of stdout")
     s.set_defaults(func=cmd_export)
+
+    s = sub.add_parser(
+        "report",
+        help="write a static, read-only HTML report (one self-contained file, works offline)",
+    )
+    s.add_argument("--out", default="build/report.html")
+    s.add_argument("--title", default="KGE 知識レポート")
+    s.add_argument("--as-of-changeset", type=int, help="show knowledge as of this changeset")
+    s.add_argument("--as-of", help="show knowledge as of this ISO 8601 transaction time")
+    s.set_defaults(func=cmd_report)
     for command in sub.choices.values():  # `kge query --json` works as well as `kge --json query`
         command.add_argument(
             "--json", action="store_true", default=argparse.SUPPRESS, help=argparse.SUPPRESS
