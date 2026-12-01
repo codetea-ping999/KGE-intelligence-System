@@ -19,9 +19,12 @@ Layout, top to bottom:
 from __future__ import annotations
 
 import datetime as dt
+import os
+import tempfile
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from html import escape
+from pathlib import Path
 
 from kge.models import (
     Assertion,
@@ -48,6 +51,66 @@ SEVERITY_LABEL = {
     Severity.CONFLICT: "矛盾",
     Severity.ERROR: "エラー",
 }
+
+
+GENERATOR = '<meta name="generator" content="kge report">'
+#: files SQLite keeps next to a database; none of them may be written over
+DB_SIDE_FILES = ("", "-wal", "-shm", "-journal")
+
+
+class OutputRefused(Exception):
+    """The report was not written because that would overwrite something it must not."""
+
+
+def _same(a: Path, b: Path) -> bool:
+    try:
+        return a.exists() and b.exists() and a.samefile(b)
+    except OSError:
+        return False
+
+
+def check_output(out: Path, db: str | None, force: bool = False) -> None:
+    """Refuse an output path that is the knowledge store (or one of SQLite's side files)
+    under any name -- relative path, symlink or hard link -- and refuse to overwrite an
+    existing file that is not an earlier report unless ``force`` is given. The database
+    is never overwritten, even with ``force``."""
+    if db and db != ":memory:":
+        target = out.resolve()
+        for suffix in DB_SIDE_FILES:
+            side = Path(db + suffix)
+            if target == side.resolve() or _same(out, side):
+                raise OutputRefused(
+                    f"refusing to write the report to {out}: it is the knowledge store"
+                    f" {side} (choose another --out)"
+                )
+    if out.is_dir():
+        raise OutputRefused(f"refusing to write the report to {out}: it is a directory")
+    if out.exists() and not force:
+        try:
+            with out.open("rb") as f:
+                earlier = GENERATOR.encode() in f.read(4096)
+        except OSError:
+            earlier = False
+        if not earlier:
+            raise OutputRefused(
+                f"refusing to overwrite {out}: it is not an earlier kge report"
+                " (use --force to overwrite it)"
+            )
+
+
+def write(page: str, out: Path, db: str | None, force: bool = False) -> None:
+    """Write ``page`` to ``out`` after :func:`check_output`, atomically (a temporary file in
+    the same directory is renamed over the target, so a failure leaves no partial file)."""
+    check_output(out, db, force)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".kge-report-", suffix=".tmp", dir=out.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(page)
+        os.replace(tmp, out)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
 
 
 def _e(s: object) -> str:
@@ -412,7 +475,7 @@ def render(
     )
     return (
         "<!doctype html>\n"
-        '<html lang="ja"><head><meta charset="utf-8">'
+        f'<html lang="ja"><head><meta charset="utf-8">{GENERATOR}'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f"<title>{_e(title)}</title><style>{CSS}</style></head>"
         f"<body>{body}</body></html>\n"

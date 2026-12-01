@@ -192,3 +192,45 @@ def test_python_api_gives_the_same_report(engine) -> None:  # type: ignore[no-un
 
     _rich(engine)
     assert KnowledgeGraph(engine).report_html() == report.render(engine.store)
+
+
+def _demo_db(tmp_path: Path) -> tuple[Path, list[str]]:
+    db = tmp_path / "kge.db"
+    assert main(["demo", "--db", str(db)]) == 0
+    return db, ["--db", str(db), "--ontology", str(ROOT / "fixtures/ontology/base_v2.yaml")]
+
+
+def test_report_never_overwrites_the_knowledge_store(tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    db, args = _demo_db(tmp_path)
+    before = db.read_bytes()
+    (tmp_path / "link").symlink_to(db)
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "hard").hardlink_to(db)
+    monkeypatch.chdir(tmp_path / "sub")
+    aliases = [str(db), "../kge.db", str(tmp_path / "link"), str(tmp_path / "hard")]
+    aliases += [str(db) + suffix for suffix in ("-wal", "-shm", "-journal")]
+    for out in aliases:
+        for force in ([], ["--force"]):
+            assert main([*args, "report", "--out", out, *force]) == 2, out
+            assert db.read_bytes() == before, out
+    assert main(["--db", "../kge.db", "report", "--out", str(db), "--force"]) == 2
+    assert db.read_bytes() == before
+    assert not list(tmp_path.glob("**/.kge-report-*"))  # no temporary files left behind
+    # the store still opens and is intact
+    assert main([*args, "audit", "verify"]) == 0
+
+
+def test_report_overwrites_only_earlier_reports(tmp_path: Path) -> None:
+    _, args = _demo_db(tmp_path)
+    out = tmp_path / "out" / "report.html"
+    assert main([*args, "report", "--out", str(out)]) == 0
+    first = out.read_bytes()
+    assert main([*args, "report", "--out", str(out)]) == 0  # an earlier report: replaced
+    assert out.read_bytes() == first
+    notes = tmp_path / "notes.html"
+    notes.write_text("<p>my notes</p>", encoding="utf-8")
+    assert main([*args, "report", "--out", str(notes)]) == 2
+    assert notes.read_text(encoding="utf-8") == "<p>my notes</p>"
+    assert main([*args, "report", "--out", str(notes), "--force"]) == 0
+    assert notes.read_bytes() == first
+    assert main([*args, "report", "--out", str(tmp_path / "out")]) == 2  # a directory

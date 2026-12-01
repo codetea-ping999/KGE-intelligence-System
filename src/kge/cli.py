@@ -35,6 +35,7 @@ from kge.llm_claude import LLMError
 from kge.models import Assertion, CandidateState, EpistemicType, SourceKind
 from kge.ontology import Ontology
 from kge.pipeline import Engine, ReviewError
+from kge.report import OutputRefused
 from kge.store import OntologyMismatch, UnauthorizedCommit
 from kge.versioning import diff
 
@@ -417,12 +418,12 @@ def cmd_report(args: argparse.Namespace) -> int:
     """Write the static, read-only HTML report (no network, no scripts)."""
     from kge import report
 
+    out = Path(args.out)
+    report.check_output(out, args.db, args.force)  # before the database is even opened
     store = _engine(args).store
     at = dt.datetime.fromisoformat(args.as_of) if args.as_of else None
     page = report.render(store, args.as_of_changeset, at, title=args.title)
-    out = Path(args.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(page, encoding="utf-8")
+    report.write(page, out, args.db, args.force)
     _emit(args, {"wrote": str(out), "bytes": len(page.encode())}, f"wrote {out}")
     return 0
 
@@ -736,6 +737,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     s.add_argument("--out", default="build/report.html")
     s.add_argument("--title", default="KGE 知識レポート")
+    s.add_argument(
+        "--force",
+        action="store_true",
+        help="overwrite an existing file that is not an earlier report (never the database)",
+    )
     s.add_argument("--as-of-changeset", type=int, help="show knowledge as of this changeset")
     s.add_argument("--as-of", help="show knowledge as of this ISO 8601 transaction time")
     s.set_defaults(func=cmd_report)
@@ -769,6 +775,7 @@ def main(argv: list[str] | None = None) -> int:
         return int(args.func(args))
     except (
         InputError,
+        OutputRefused,
         interchange.InterchangeError,
         ReviewError,
         UnauthorizedCommit,
