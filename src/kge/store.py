@@ -749,6 +749,11 @@ class Store:
         ).fetchone()
         return self._assertion(row) if row else None
 
+    def assertion_ids(self) -> list[str]:
+        """Every assertion ever committed, whatever its current status."""
+        rows = self.conn.execute("SELECT DISTINCT id FROM assertion_versions ORDER BY id")
+        return [r[0] for r in rows]
+
     def history(self, aid: str) -> list[Assertion]:
         return [
             self._assertion(r)

@@ -55,7 +55,7 @@
 | `kge.versioning` | チェンジセット、差分、影響分析 | — |
 | `kge.audit` | ハッシュ連鎖監査ログと改ざん検証 | hashlib |
 | `kge.qa` | 品質指標と回帰チェック | — |
-| `kge.cli` | `kge ingest / candidates / accept / reject / query / diff / impact / retract / audit / qa / demo` | argparse（依存削減のため typer から変更） |
+| `kge.cli` | `kge ingest / candidates / review / show / accept / reject / query / diff / impact / retract / audit / qa / demo` | argparse（依存削減のため typer から変更） |
 
 **採用しなかった選択肢**: RDFストア（rdflib/Oxigraph）やNeo4jは表現力が高いが、PoC段階では依存と運用が増える。SQLiteの表設計をRDF*/PROV-Oに素直に対応させておき、フェーズ6でエクスポートを用意して移行可能性を確保する。
 
@@ -201,6 +201,7 @@ kge-poc/
 | AC9 | 監査ログ | すべての状態変化に監査エントリがある。ログの1行を書き換えると `audit verify` が失敗する |
 | AC10 | 再現性 | クリーン環境で `make setup && make check && make demo` が成功し、demoの出力が2回とも一致する。ネットワーク不要 |
 | AC11 | 継続的品質保証 | `make qa` が品質指標を出力し、golden回帰が一致しない場合や「Evidenceのない事実」が1件以上ある場合に非ゼロで終了する |
+| AC12 | 人によるレビューと閲覧（CLI） | `kge review` は候補を1件ずつ示し、承認・却下・保留を受け付ける。承認は `human:` のレビュアーと理由を必要とし、`accept` と同じ再検証と矛盾規則を通る。判断ごとに監査エントリが残る。`kge show` は確定知識を事実・推論・仮説に分け、出典・記録時刻・有効期間・信頼度を表示する。`kge impact` は依存関係をツリーで示す。いずれも表と JSON で出力できる |
 
 ## 8. 段階的な開発計画
 
@@ -216,6 +217,7 @@ kge-poc/
 | 7a オントロジーの意味 | クラス階層、排他の継承、プロパティ特性のルール化、カーディナリティ、OWL 出力、`kge ontology` | `tests/test_ontology_semantics.py` |
 | 7b オントロジーの版管理 | オントロジーの変更を監査・差分・影響分析の対象にし、変更時に既存知識を再検証する | `tests/test_ontology_versioning.py` |
 | 8 実データ | 法人番号 CSV・Wikidata の取り込み、法人番号による実体の結びつけ、企業オントロジー | `tests/test_jp_companies.py` |
+| 9 レビュー UI 段階1（CLI） | `kge review`（対話レビュー）、`kge show`（知識の一覧）、`kge impact`（影響ツリー）、表と JSON の両対応。段階2は静的 HTML レポート、段階3は必要な場合だけローカル Web UI | `tests/test_ac12_cli_review.py` |
 
 フェーズ0〜5が最小構成のPoCで、各フェーズの終わりにテストが緑であることを確認してから次へ進む。
 

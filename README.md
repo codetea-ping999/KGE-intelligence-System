@@ -39,6 +39,8 @@ export KGE_DB=build/kge.db             # 既定値
 uv run kge ingest fixtures/docs/registry_v1.txt --uri registry        # ルール抽出
 uv run kge ingest fixtures/docs/news_2026.txt --extractor llm          # LLM 抽出（録画応答）
 uv run kge candidates                                                  # レビュー待ち一覧
+uv run kge review --reviewer human:you                                 # 候補を1件ずつ承認・却下（対話）
+uv run kge show                                                        # 確定知識を事実・推論・仮説に分けて表で一覧
 uv run kge show C0008                                                  # 候補と検証レポート
 uv run kge accept C0008 --reviewer human:you --reason "本文で確認"
 uv run kge accept C0009 --reviewer human:you --reason "..." --supersede A00005   # 矛盾を解消して置換
@@ -46,7 +48,7 @@ uv run kge reject C0010 --reviewer human:you --reason "根拠なし"
 uv run kge query --hypotheses          # --as-of-changeset N / --as-of 2026-10-15T00:00:00+00:00
 uv run kge log                         # チェンジセット一覧
 uv run kge diff 3 9                    # 2時点の差分
-uv run kge impact A00003               # 影響分析
+uv run kge impact A00003               # 影響分析（依存する推論をツリーで表示）
 uv run kge retract A00003 --actor human:you --reason "..."   # 依存する推論ごと取り消し
 uv run kge audit verify                # 監査ログの改ざん検査
 uv run kge qa                          # 品質ゲート
@@ -58,6 +60,28 @@ uv run kge ontology diff 1 2           # 2つの版の差分
 ```
 
 `KGE_CLOCK=fixed` を指定すると時計が固定され、実行結果が完全に再現されます。
+
+### レビューと閲覧（人が使うコマンド）
+
+`review`・`show`・`impact` は、人が端末で読むための表やツリーを出します。`--json` を付けると同じ内容を JSON で出します。
+
+- **`kge review --reviewer human:<名前>`** はレビュー待ちの候補を1件ずつ表示し、`a`（承認）、`x`（矛盾する知識を置き換えて承認。矛盾があるときだけ）、`r`（却下）、`s` または空の Enter（保留）、`q`（終了）を受け付けます。承認と却下には理由が必要です。
+  - 候補ごとに、主張、抽出者（LLM 由来かどうか）、申告された種別と確定時の種別（例: 引用が確認できない「事実」は仮説になる）、信頼度（上限適用後の値）、有効期間、出典と引用、検証の指摘、重複・矛盾する確定知識を表示します。
+  - 承認は `kge accept` と同じ処理（`human:` の確認、承認時の再検証、矛盾の扱い）を通るので、LLM の出力がこのコマンドを経由して無検証で確定することはありません。`human:` 以外のレビュアーは終了コード 2 で拒否します。
+  - 承認・却下はそれぞれ監査ログに `candidate_decided`（承認は `changeset_committed` も）として残り、セッションの終わりに、判断した候補と保留した候補を `review_session` として記録します。
+  - 対象は `kge review C0008 C0010` のように指定でき、`--llm-only` で LLM 抽出の候補だけに絞れます。`--json` のときは表示と入力のやり取りを標準エラー出力に出し、標準出力には結果（`kind: review`）だけを出します。
+- **`kge show`** は確定知識を事実・推論・仮説の見出しに分け、ID、主語、述語、目的語、信頼度、有効期間、記録時刻、出典（文書と版、推論ならルールと前提）、承認者を表で出します。仮説も含めて表示します。`--type fact|inference|hypothesis`（複数可）、`--subject`、`--predicate`、`--as-of-changeset`、`--as-of` で絞り込めます。`--all` は取り消し・置換済みのものも状態つきで出します。`--json` では交換形式の `knowledge` 文書です。
+  `kge show A00001` や `kge show C0008` は1件をカード形式で出します（`--json` では従来どおりの JSON）。
+- **`kge impact A00001`** は、その知識に依存する推論をツリーで出します。推論が影響を受ける前提を他にも持つときは「ほかの前提」として示します。以前の1行ずつの形式は `--flat` で出せます。`--json` には従来の `dependents` と `entities` に加えて、入れ子の `tree` が入ります。
+
+```
+A00001 田中アリス --works_for--> Acme社 [2019-04-01〜] (fact, conf=0.95)
+├── A00008 田中アリス --works_in_country--> 日本 [2019-04-01〜] (inference, conf=0.9025, R1_work_country)
+│   └── A00012 田中アリス --works_in_region--> アジア [2019-04-01〜] (inference, conf=0.8574, R2_work_region)
+└── A00010 Acme社 --employs--> 田中アリス [2019-04-01〜] (inference, conf=0.95, AX_inverse_works_for_employs)
+
+影響: 依存する推論 3 件（取り消すと同じチェンジセットで連鎖して取り消されます）
+```
 
 ## RDF / PROV-O 形式での出力
 
@@ -190,7 +214,7 @@ uv run kge schema > kge-interchange-v1.json               # 交換形式の JSON
 | 終了コード | 意味 |
 |---|---|
 | 0 | 成功 |
-| 1 | 検査が不合格、または対象が見つからない（`qa`、`audit verify`、`show`） |
+| 1 | 検査が不合格、または対象が見つからない（`qa`、`audit verify`、`show`、`impact`） |
 | 2 | 要求が拒否された、または入力が不正（レビューの規則違反、オントロジーの不一致、読めないファイル、引数の誤り） |
 
 エラーは標準エラー出力に出ます。`--json` のときは `{"error": {"type": "...", "message": "..."}}` の形です。
@@ -214,6 +238,7 @@ JSON Schema は [`schemas/kge-interchange-v1.json`](schemas/kge-interchange-v1.j
 | AC8 | 影響分析と連鎖取り消し | `tests/test_ac8_impact.py` |
 | AC9 | 監査ログと改ざん検知 | `tests/test_ac9_audit.py` |
 | AC10, AC11 | 再現性、品質ゲート、CLI 一連操作 | `tests/test_ac10_ac11_reproducibility_qa.py` |
+| AC12 | CLI でのレビュー・一覧・影響ツリー（表と JSON、判断ごとの監査） | `tests/test_ac12_cli_review.py` |
 | フェーズ6 | RDF/PROV-O 出力、Claude API 接続と録画 | `tests/test_phase6_export.py`, `tests/test_phase6_claude_adapter.py` |
 | フェーズ7a | クラス階層、プロパティ特性、カーディナリティ、OWL 出力 | `tests/test_ontology_semantics.py` |
 | フェーズ7b | オントロジーの版管理、影響分析、承認つきの移行 | `tests/test_ontology_versioning.py` |
@@ -238,6 +263,7 @@ src/kge/audit.py          ハッシュ連鎖監査ログ
 src/kge/qa.py             品質指標・不変条件チェック・golden 回帰
 src/kge/export.py         RDF (Turtle) / PROV-O 出力
 src/kge/llm_claude.py     Claude API アダプタと応答の録画
+src/kge/views.py          端末向けの表示（知識の表・候補カード・影響ツリー）と対話レビュー
 src/kge/demo.py, cli.py   参照シナリオと CLI
 fixtures/                 デモ文書（架空データ）、録画済み LLM 応答、golden スナップショット
 ```
