@@ -76,8 +76,10 @@ def check_output(out: Path, db: str | None, force: bool = False) -> None:
     is never overwritten, even with ``force``."""
     if db and db != ":memory:":
         target = out.resolve()
-        for suffix in DB_SIDE_FILES:
-            side = Path(db + suffix)
+        # SQLite names its side files after the path it opened, but through a symlinked
+        # database they land next to the real file: protect both spellings.
+        bases = {db, str(Path(db).resolve())}
+        for side in sorted({Path(b + suffix) for b in bases for suffix in DB_SIDE_FILES}):
             if target == side.resolve() or _same(out, side):
                 raise OutputRefused(
                     f"refusing to write the report to {out}: it is the knowledge store"

@@ -234,3 +234,32 @@ def test_report_overwrites_only_earlier_reports(tmp_path: Path) -> None:
     assert main([*args, "report", "--out", str(notes), "--force"]) == 0
     assert notes.read_bytes() == first
     assert main([*args, "report", "--out", str(tmp_path / "out")]) == 2  # a directory
+
+
+def test_report_protects_side_files_of_a_symlinked_database(tmp_path: Path) -> None:
+    """--db is a symlink: SQLite keeps -wal/-shm/-journal next to the real file."""
+    import sqlite3
+
+    real = tmp_path / "real" / "kge.db"
+    real.parent.mkdir()
+    assert main(["demo", "--db", str(real)]) == 0
+    alias = tmp_path / "alias.db"
+    alias.symlink_to(real)
+    con = sqlite3.connect(alias)  # how SQLite really names the side files for an alias
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("CREATE TABLE IF NOT EXISTS t(x)")
+    con.execute("INSERT INTO t VALUES (1)")
+    con.commit()
+    assert Path(str(real) + "-wal").exists() and not Path(str(alias) + "-wal").exists()
+    for suffix in ("-wal", "-shm"):
+        side = Path(str(real) + suffix)
+        side_bytes = side.read_bytes()
+        args = ["--db", str(alias), "--ontology", str(ROOT / "fixtures/ontology/base_v2.yaml")]
+        for force in ([], ["--force"]):
+            assert main([*args, "report", "--out", str(side), *force]) == 2, (suffix, force)
+            assert side.read_bytes() == side_bytes
+    con.close()
+    journal = Path(str(real) + "-journal")  # not present, but never a valid target
+    args = ["--db", str(alias), "--ontology", str(ROOT / "fixtures/ontology/base_v2.yaml")]
+    assert main([*args, "report", "--out", str(journal), "--force"]) == 2
+    assert not journal.exists()
