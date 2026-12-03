@@ -18,8 +18,11 @@ Layout, top to bottom:
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import os
+import secrets
+import stat
 import tempfile
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -100,11 +103,103 @@ def check_output(out: Path, db: str | None, force: bool = False) -> None:
             )
 
 
+#: whether the platform can work relative to an open directory (POSIX); see write()
+# (os.replace takes the same dir_fd arguments as os.rename but is not listed itself)
+_DIR_FD = {os.open, os.stat, os.rename, os.unlink} <= os.supports_dir_fd
+
+
+def _after_pin(dirfd: int) -> None:
+    """Test seam: called right after the output directory is pinned."""
+
+
+def _protected(db: str | None) -> tuple[set[tuple[int, int, str]], set[tuple[int, int]]]:
+    """The knowledge store's files as (directory device, directory inode, name), which
+    covers files that do not exist yet, and as (device, inode) of those that exist."""
+    names: set[tuple[int, int, str]] = set()
+    inodes: set[tuple[int, int]] = set()
+    if not db or db == ":memory:":
+        return names, inodes
+    for base in {db, str(Path(db).resolve())}:
+        for suffix in DB_SIDE_FILES:
+            side = Path(base + suffix)
+            try:
+                d = os.stat(side.parent)
+                names.add((d.st_dev, d.st_ino, side.name))
+                st = os.stat(side)
+                inodes.add((st.st_dev, st.st_ino))
+            except OSError:
+                pass
+    return names, inodes
+
+
+def _check_pinned(dirfd: int, name: str, out: Path, db: str | None, force: bool) -> None:
+    """The checks of :func:`check_output`, made against the directory that is actually
+    open, so swapping a directory on the path for a symlink afterwards changes nothing."""
+    names, inodes = _protected(db)
+    d = os.fstat(dirfd)
+    if (d.st_dev, d.st_ino, name) in names:
+        raise OutputRefused(f"refusing to write the report to {out}: it is the knowledge store")
+    try:
+        st = os.stat(name, dir_fd=dirfd, follow_symlinks=False)
+    except FileNotFoundError:
+        return
+    if (st.st_dev, st.st_ino) in inodes:
+        raise OutputRefused(f"refusing to write the report to {out}: it is the knowledge store")
+    if stat.S_ISDIR(st.st_mode):
+        raise OutputRefused(f"refusing to write the report to {out}: it is a directory")
+    if force:
+        return  # only the directory entry is replaced; no existing file is written into
+    earlier = False
+    if stat.S_ISREG(st.st_mode):
+        try:
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dirfd)
+            with os.fdopen(fd, "rb") as f:
+                earlier = GENERATOR.encode() in f.read(4096)
+        except OSError:
+            earlier = False
+    if not earlier:
+        raise OutputRefused(
+            f"refusing to overwrite {out}: it is not an earlier kge report"
+            " (use --force to overwrite it)"
+        )
+
+
 def write(page: str, out: Path, db: str | None, force: bool = False) -> None:
-    """Write ``page`` to ``out`` after :func:`check_output`, atomically (a temporary file in
-    the same directory is renamed over the target, so a failure leaves no partial file)."""
-    check_output(out, db, force)
+    """Write ``page`` to ``out`` without ever writing over the knowledge store.
+
+    The output directory is opened once and everything after that -- the checks, creating
+    the temporary file and renaming it over the target -- is done relative to that open
+    directory, so replacing a directory on the path (e.g. with a symlink to the database's
+    directory) between the checks and the write cannot redirect it. The rename only
+    replaces a directory entry; it never writes into an existing file, so a hard link to
+    the database elsewhere cannot be damaged either. A failure leaves no partial file."""
+    check_output(out, db, force)  # path-based, for clear messages before any work
+    if out.name in ("", ".", ".."):
+        raise OutputRefused(f"refusing to write the report to {out}: not a file name")
     out.parent.mkdir(parents=True, exist_ok=True)
+    if not _DIR_FD:  # pragma: no cover - non-POSIX: path-based checks only
+        _write_by_path(page, out)
+        return
+    dirfd = os.open(out.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        _after_pin(dirfd)
+        _check_pinned(dirfd, out.name, out, db, force)
+        tmp = f".kge-report-{secrets.token_hex(8)}.tmp"
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+        fd = os.open(tmp, flags, 0o666, dir_fd=dirfd)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(page)
+            os.replace(tmp, out.name, src_dir_fd=dirfd, dst_dir_fd=dirfd)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp, dir_fd=dirfd)
+            raise
+    finally:
+        os.close(dirfd)
+
+
+def _write_by_path(page: str, out: Path) -> None:  # pragma: no cover - non-POSIX
     fd, tmp = tempfile.mkstemp(prefix=".kge-report-", suffix=".tmp", dir=out.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:

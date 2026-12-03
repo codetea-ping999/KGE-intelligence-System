@@ -263,3 +263,59 @@ def test_report_protects_side_files_of_a_symlinked_database(tmp_path: Path) -> N
     args = ["--db", str(alias), "--ontology", str(ROOT / "fixtures/ontology/base_v2.yaml")]
     assert main([*args, "report", "--out", str(journal), "--force"]) == 2
     assert not journal.exists()
+
+
+def _race_setup(tmp_path: Path) -> tuple[Path, Path, list[str], bytes]:
+    """A store in db/, and an output directory out/ that an attacker can swap for a
+    symlink to db/. The report is asked for out/kge.db: harmless until the swap."""
+    db = tmp_path / "db" / "kge.db"
+    db.parent.mkdir()
+    assert main(["demo", "--db", str(db)]) == 0
+    outdir = tmp_path / "out"
+    outdir.mkdir()
+    args = ["--db", str(db), "--ontology", str(ROOT / "fixtures/ontology/base_v2.yaml")]
+    return db, outdir, args, db.read_bytes()
+
+
+def _swap(outdir: Path, db: Path) -> None:
+    outdir.rename(outdir.with_name("out-old"))
+    outdir.symlink_to(db.parent, target_is_directory=True)
+
+
+def test_swapping_the_output_directory_after_the_checks_cannot_hit_the_store(
+    tmp_path: Path, monkeypatch
+) -> None:  # type: ignore[no-untyped-def]
+    """The race reported in review: the path is checked, then a directory on it becomes
+    a symlink to the database's directory before the file is written."""
+    assert report._DIR_FD  # the directory-pinned write path is in use on this platform
+    db, outdir, args, before = _race_setup(tmp_path)
+    real_check = report.check_output
+    calls = []
+
+    def check_then_swap(out, db_, force=False):  # type: ignore[no-untyped-def]
+        real_check(out, db_, force)
+        calls.append(out)
+        if len(calls) == 2:  # the check inside write(), right before writing
+            _swap(outdir, db)
+
+    monkeypatch.setattr(report, "check_output", check_then_swap)
+    for force in ([], ["--force"]):
+        assert main([*args, "report", "--out", str(outdir / "kge.db"), *force]) == 2
+        assert db.read_bytes() == before
+        assert len(calls) == 2
+        outdir.unlink()
+        outdir.with_name("out-old").rename(outdir)
+        calls.clear()
+    assert not list(db.parent.glob(".kge-report-*"))
+
+
+def test_swapping_the_output_directory_after_it_is_opened_changes_nothing(
+    tmp_path: Path, monkeypatch
+) -> None:  # type: ignore[no-untyped-def]
+    db, outdir, args, before = _race_setup(tmp_path)
+    monkeypatch.setattr(report, "_after_pin", lambda _fd: _swap(outdir, db))
+    assert main([*args, "report", "--out", str(outdir / "kge.db"), "--force"]) == 0
+    assert db.read_bytes() == before
+    # the report went to the directory that was opened, now renamed out-old/
+    written = (tmp_path / "out-old" / "kge.db").read_bytes()
+    assert written.startswith(b"<!doctype html>")
