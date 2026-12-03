@@ -208,24 +208,37 @@ def _demo_db(tmp_path: Path) -> tuple[Path, list[str]]:
     return db, ["--db", str(db), "--ontology", str(ROOT / "fixtures/ontology/base_v2.yaml")]
 
 
-@posix_only
 def test_report_never_overwrites_the_knowledge_store(tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """Every OS: the store and its side files, by absolute and relative path."""
+    db, args = _demo_db(tmp_path)
+    before = db.read_bytes()
+    (tmp_path / "sub").mkdir()
+    monkeypatch.chdir(tmp_path / "sub")
+    outs = [str(db), os.path.join("..", "kge.db")]
+    outs += [str(db) + suffix for suffix in ("-wal", "-shm", "-journal")]
+    outs += [os.path.join("..", "kge.db") + suffix for suffix in ("-wal", "-shm", "-journal")]
+    for out in outs:
+        for force in ([], ["--force"]):
+            assert main([*args, "report", "--out", out, *force]) == 2, (out, force)
+            assert db.read_bytes() == before, out
+    rel = ["--db", os.path.join("..", "kge.db")]  # the store itself given relatively
+    assert main([*rel, "report", "--out", str(db), "--force"]) == 2
+    assert db.read_bytes() == before
+    assert not list(tmp_path.glob("**/.kge-report-*"))  # no temporary files left behind
+    assert main([*args, "audit", "verify"]) == 0  # the store still opens and is intact
+
+
+@posix_only
+def test_report_never_overwrites_the_knowledge_store_through_links(tmp_path: Path) -> None:
+    """POSIX: the store reached through a symlink or a hard link."""
     db, args = _demo_db(tmp_path)
     before = db.read_bytes()
     (tmp_path / "link").symlink_to(db)
-    (tmp_path / "sub").mkdir()
     (tmp_path / "hard").hardlink_to(db)
-    monkeypatch.chdir(tmp_path / "sub")
-    aliases = [str(db), "../kge.db", str(tmp_path / "link"), str(tmp_path / "hard")]
-    aliases += [str(db) + suffix for suffix in ("-wal", "-shm", "-journal")]
-    for out in aliases:
+    for out in (tmp_path / "link", tmp_path / "hard"):
         for force in ([], ["--force"]):
-            assert main([*args, "report", "--out", out, *force]) == 2, out
+            assert main([*args, "report", "--out", str(out), *force]) == 2, (out, force)
             assert db.read_bytes() == before, out
-    assert main(["--db", "../kge.db", "report", "--out", str(db), "--force"]) == 2
-    assert db.read_bytes() == before
-    assert not list(tmp_path.glob("**/.kge-report-*"))  # no temporary files left behind
-    # the store still opens and is intact
     assert main([*args, "audit", "verify"]) == 0
 
 
