@@ -6,15 +6,23 @@ duplicates and conflicts; shows LLM output that is not human-approved only in a 
 clearly unconfirmed staging section; is one self-contained file that needs no network; and
 is byte-identical for the same store state."""
 
+import os
 import re
+import stat
 from html.parser import HTMLParser
 from pathlib import Path
+
+import pytest
 
 from conftest import ROOT, bootstrap, cand, doc, ingest_specs, llm, rule
 from kge import report
 from kge.cli import main
 from kge.models import EpistemicType
 from kge.pipeline import Engine
+
+#: symlinks, hard links, file modes and dir_fd are POSIX; on Windows kge report falls back to
+#: path-based checks only (see README), and these tests do not apply
+posix_only = pytest.mark.skipif(os.name != "posix", reason="POSIX-only behaviour")
 
 
 def _sections(page: str) -> dict[str, str]:
@@ -200,6 +208,7 @@ def _demo_db(tmp_path: Path) -> tuple[Path, list[str]]:
     return db, ["--db", str(db), "--ontology", str(ROOT / "fixtures/ontology/base_v2.yaml")]
 
 
+@posix_only
 def test_report_never_overwrites_the_knowledge_store(tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
     db, args = _demo_db(tmp_path)
     before = db.read_bytes()
@@ -236,6 +245,7 @@ def test_report_overwrites_only_earlier_reports(tmp_path: Path) -> None:
     assert main([*args, "report", "--out", str(tmp_path / "out")]) == 2  # a directory
 
 
+@posix_only
 def test_report_protects_side_files_of_a_symlinked_database(tmp_path: Path) -> None:
     """--db is a symlink: SQLite keeps -wal/-shm/-journal next to the real file."""
     import sqlite3
@@ -282,6 +292,7 @@ def _swap(outdir: Path, db: Path) -> None:
     outdir.symlink_to(db.parent, target_is_directory=True)
 
 
+@posix_only
 def test_swapping_the_output_directory_after_the_checks_cannot_hit_the_store(
     tmp_path: Path, monkeypatch
 ) -> None:  # type: ignore[no-untyped-def]
@@ -309,6 +320,7 @@ def test_swapping_the_output_directory_after_the_checks_cannot_hit_the_store(
     assert not list(db.parent.glob(".kge-report-*"))
 
 
+@posix_only
 def test_swapping_the_output_directory_after_it_is_opened_changes_nothing(
     tmp_path: Path, monkeypatch
 ) -> None:  # type: ignore[no-untyped-def]
@@ -319,3 +331,25 @@ def test_swapping_the_output_directory_after_it_is_opened_changes_nothing(
     # the report went to the directory that was opened, now renamed out-old/
     written = (tmp_path / "out-old" / "kge.db").read_bytes()
     assert written.startswith(b"<!doctype html>")
+
+
+@posix_only
+def test_report_is_readable_only_by_its_owner(tmp_path: Path) -> None:
+    """New reports and replaced ones are 0600 even under a permissive umask."""
+    assert report._DIR_FD
+    _, args = _demo_db(tmp_path)
+    out = tmp_path / "out" / "report.html"
+    old = os.umask(0o022)
+    try:
+        assert main([*args, "report", "--out", str(out)]) == 0
+        assert stat.S_IMODE(out.stat().st_mode) == 0o600
+        out.chmod(0o644)  # an earlier report someone made readable
+        assert main([*args, "report", "--out", str(out)]) == 0
+        assert stat.S_IMODE(out.stat().st_mode) == 0o600
+        other = tmp_path / "other.html"
+        other.write_text("x", encoding="utf-8")
+        other.chmod(0o644)
+        assert main([*args, "report", "--out", str(other), "--force"]) == 0
+        assert stat.S_IMODE(other.stat().st_mode) == 0o600
+    finally:
+        os.umask(old)

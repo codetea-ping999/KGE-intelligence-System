@@ -186,7 +186,9 @@ def write(page: str, out: Path, db: str | None, force: bool = False) -> None:
         _check_pinned(dirfd, out.name, out, db, force)
         tmp = f".kge-report-{secrets.token_hex(8)}.tmp"
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
-        fd = os.open(tmp, flags, 0o666, dir_fd=dirfd)
+        # owner-only, like tempfile.mkstemp: the report holds source quotes, unapproved
+        # candidates and reviewer names, so it is not readable by others whatever the umask
+        fd = os.open(tmp, flags, 0o600, dir_fd=dirfd)
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write(page)
