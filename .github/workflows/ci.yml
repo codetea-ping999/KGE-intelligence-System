@@ -10,3 +10,12 @@ jobs:
       - run: make check
       - run: make qa
       - run: make repro
+  # kge report's basic store protection and its report tests on Windows (POSIX-only
+  # cases -- links, file modes, dir_fd races -- are skipped there)
+  report-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen --all-extras
+      - run: uv run --frozen --all-extras pytest -q -rs tests/test_ac13_html_report.py
