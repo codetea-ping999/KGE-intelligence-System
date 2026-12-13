@@ -223,6 +223,8 @@ kge-poc/
 
 フェーズ0〜5が最小構成のPoCで、各フェーズの終わりにテストが緑であることを確認してから次へ進む。
 
+出力（`kge show` / JSON / `kge impact` / `kge report` / RDF / `kge review`）の見せ方の改善案は [docs/OUTPUT_DESIGN.md](docs/OUTPUT_DESIGN.md)（レビュー中の提案）にまとめています。
+
 ## 9. 確認したい点
 
 1. 置き場所: 既定はこのプロジェクトの共有フォルダ（`/mnt/project-files/kge-poc/`）。GitHubリポジトリを使う場合はリポジトリ名を指定してください。
