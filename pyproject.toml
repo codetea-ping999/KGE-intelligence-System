@@ -37,6 +37,10 @@ select = ["E", "F", "I", "B", "UP"]
 
 [tool.mypy]
 python_version = "3.12"
+# kge.report pins the output directory with os.O_DIRECTORY / os.O_NOFOLLOW, which only
+# exist on POSIX; type-check that target everywhere so `make typecheck` also passes on
+# Windows (where the runtime takes the path-based fallback, see report._DIR_FD).
+platform = "linux"
 strict = true
 plugins = ["pydantic.mypy"]
 
