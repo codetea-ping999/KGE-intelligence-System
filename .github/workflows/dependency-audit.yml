@@ -1,0 +1,33 @@
+name: Dependency audit
+
+# Known-vulnerability check of the dependencies, on every change and weekly
+# (a new advisory can appear without any change in this repository).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 21 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+      - name: pip-audit from uv.lock (/)
+        run: |
+          uv export --locked --no-hashes --no-emit-project --all-groups -o "$RUNNER_TEMP/req-uv.txt"
+          uvx pip-audit==2.10.1 -r "$RUNNER_TEMP/req-uv.txt" --no-deps --disable-pip
