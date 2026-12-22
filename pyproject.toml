@@ -5,8 +5,8 @@ description = "Knowledge Graph Engineering PoC: extraction, validation, versioni
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "pydantic>=2.7,<3",
-    "pyyaml>=6,<7",
+    "pydantic>=2.14.4,<3",
+    "pyyaml>=6.0.5,<7",
 ]
 
 [project.optional-dependencies]
@@ -17,9 +17,9 @@ kge = "kge.cli:main"
 
 [dependency-groups]
 dev = [
-    "pytest>=8",
-    "ruff>=0.6",
-    "mypy>=1.10",
+    "pytest>=9.2.0",
+    "ruff>=0.17.7",
+    "mypy>=2.4.1",
     "types-pyyaml",
     "rdflib>=7.6.0",
 ]
