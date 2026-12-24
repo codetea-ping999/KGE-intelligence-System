@@ -58,7 +58,12 @@ def _same_claim(old: Candidate, new: Candidate) -> bool:
     ]
 
 
-def accept_op(sc: StagedCandidate, report: ValidationReport, approved_by: str) -> Op:
+def accept_op(
+    sc: StagedCandidate,
+    report: ValidationReport,
+    approved_by: str,
+    reason: str | None = None,
+) -> Op:
     c = sc.candidate
     if report.duplicate_of:
         return AddEvidence(
@@ -66,6 +71,7 @@ def accept_op(sc: StagedCandidate, report: ValidationReport, approved_by: str) -
             evidence=c.evidence,
             approved_by=approved_by,
             candidate_id=sc.id,
+            review_reason=reason,
         )
     return AddAssertion(
         subject=c.subject,
@@ -79,6 +85,7 @@ def accept_op(sc: StagedCandidate, report: ValidationReport, approved_by: str) -
         extracted_by=c.extracted_by,
         approved_by=approved_by,
         candidate_id=sc.id,
+        review_reason=reason,
         evidence=c.evidence,
     )
 
@@ -290,7 +297,7 @@ class Engine:
             )
         promoted = [h for h in report.supersedes if h not in excluded]
         retracts += retract_ops(self.store, promoted, f"verified by {cid}", Status.SUPERSEDED)
-        ops: list[Op] = [*retracts, accept_op(sc, report, reviewer)]
+        ops: list[Op] = [*retracts, accept_op(sc, report, reviewer, reason)]
         cr = self.store.commit(reviewer, f"review accept {cid}: {reason}", ops)
         return [cr, *self.reasoner.run()]
 

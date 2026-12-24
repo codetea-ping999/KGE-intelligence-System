@@ -269,6 +269,7 @@ JSON Schema は [`schemas/kge-interchange-v1.json`](schemas/kge-interchange-v1.j
 | AC10, AC11 | 再現性、品質ゲート、CLI 一連操作 | `tests/test_ac10_ac11_reproducibility_qa.py` |
 | AC12 | CLI でのレビュー・一覧・影響ツリー（表と JSON、判断ごとの監査） | `tests/test_ac12_cli_review.py` |
 | AC13 | 静的 HTML レポート（種別ごとの節、出典と時刻、品質の指摘、未確定候補の分離、自己完結、再現性） | `tests/test_ac13_html_report.py` |
+| AC14 | 由来区分（LLM 抽出と、それに依存する推論の印 `⚑LLM` / `⚑LLM*`、`KGE_ASCII=1` で `[LLM]` / `[LLM*]`）、承認理由の保持 | `tests/test_origin_lineage.py` |
 | フェーズ6 | RDF/PROV-O 出力、Claude API 接続と録画 | `tests/test_phase6_export.py`, `tests/test_phase6_claude_adapter.py` |
 | フェーズ7a | クラス階層、プロパティ特性、カーディナリティ、OWL 出力 | `tests/test_ontology_semantics.py` |
 | フェーズ7b | オントロジーの版管理、影響分析、承認つきの移行 | `tests/test_ontology_versioning.py` |

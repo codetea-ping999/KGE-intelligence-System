@@ -29,6 +29,8 @@ from dataclasses import dataclass
 from html import escape
 from pathlib import Path
 
+from kge.lineage import LABEL as ORIGIN_LABEL
+from kge.lineage import Origin, OriginResolver
 from kge.models import (
     Assertion,
     CandidateState,
@@ -273,13 +275,21 @@ def _badge(text: str, kind: str) -> str:
     return f'<span class="badge {kind}">{_e(text)}</span>'
 
 
-def _approval(a: Assertion) -> str:
-    if is_llm_actor(a.extracted_by):
+def _approval(a: Assertion, origin: Origin) -> str:
+    if origin is Origin.LLM_APPROVED:
         return (
-            _badge("LLM抽出", "llm")
+            _badge(ORIGIN_LABEL[origin], "llm")
             + f" <code>{_e(a.extracted_by)}</code><br>人手承認: <code>{_e(a.approved_by)}</code>"
         )
-    return f"抽出: <code>{_e(a.extracted_by)}</code><br>承認: <code>{_e(a.approved_by)}</code>"
+    lineage = ""
+    if origin is Origin.LLM_LINEAGE:
+        lineage = _badge(ORIGIN_LABEL[origin], "llm-lineage") + "<br>"
+    elif origin is Origin.HUMAN:
+        lineage = _badge(ORIGIN_LABEL[origin], "human") + "<br>"
+    return (
+        f"{lineage}抽出: <code>{_e(a.extracted_by)}</code><br>"
+        f"承認: <code>{_e(a.approved_by)}</code>"
+    )
 
 
 def _source(store: Store, a: Assertion) -> str:
@@ -413,6 +423,7 @@ def _issue_kind(code: str, sev: Severity) -> str:
 
 def _knowledge(d: ReportData) -> str:
     store = d.store
+    origins = OriginResolver(store)
     out = []
     if d.as_of_changeset is not None:
         out.append(f'<p class="note">チェンジセット #{d.as_of_changeset} 時点の知識です。</p>')
@@ -437,7 +448,7 @@ def _knowledge(d: ReportData) -> str:
                 f"<td>{_e(_t(a.recorded_at))}<br>"
                 f'<span class="muted">チェンジセット #{a.changeset}</span></td>'
                 f"<td>{_source(store, a)}</td>"
-                f"<td>{_approval(a)}</td></tr>"
+                f"<td>{_approval(a, origins.of(a))}</td></tr>"
             )
         body = (
             _table(["ID", "知識", "信頼度", "有効期間", "記録時刻", "出典", "抽出・承認"], rows)
@@ -629,6 +640,8 @@ white-space:nowrap}
 .badge.ng,.badge.dup{color:var(--ng);background:var(--ng-bg)}
 .badge.warn,.badge.info{color:var(--warn);background:var(--warn-bg)}
 .badge.llm{color:var(--llm);background:var(--llm-bg)}
+.badge.llm-lineage{color:var(--llm);border:1px dashed var(--llm)}
+.badge.human{color:var(--muted);border:1px solid var(--line)}
 .p{color:var(--muted)}.p::before{content:"—"}.p::after{content:"→"}
 .conf{white-space:nowrap}.bar{display:inline-block;width:48px;height:6px;margin-left:6px;
 border-radius:3px;background:var(--line);vertical-align:middle}

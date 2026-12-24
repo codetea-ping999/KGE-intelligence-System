@@ -24,6 +24,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from kge import audit
 from kge.extract import ExtractionResult
+from kge.lineage import Origin as OriginClass
+from kge.lineage import OriginResolver
 from kge.models import (
     Assertion,
     Candidate,
@@ -109,6 +111,11 @@ class AssertionRecord(Assertion):
 
     subject_label: str
     object_label: str | None = None
+    origin: OriginClass = Field(
+        OriginClass.SOURCE,
+        description="source / human / llm_approved (LLM output a person approved) /"
+        " llm_lineage (an inference resting on llm_approved knowledge)",
+    )
 
 
 class KnowledgeDoc(_Envelope):
@@ -271,11 +278,12 @@ def source_kind(submission: Submission) -> SourceKind:
 # ---------------------------------------------------------------- export builders
 
 
-def _record(store: Store, a: Assertion) -> AssertionRecord:
+def _record(store: Store, a: Assertion, origins: OriginResolver | None = None) -> AssertionRecord:
     return AssertionRecord(
         **a.model_dump(),
         subject_label=store.label(a.subject),
         object_label=store.label(a.object_value) if a.object_kind == "entity" else None,
+        origin=(origins or OriginResolver(store)).of(a),
     )
 
 
@@ -286,13 +294,14 @@ def knowledge(
     include_hypotheses: bool = True,
 ) -> KnowledgeDoc:
     rows = store.snapshot(changeset, at, include_hypotheses=include_hypotheses)
+    origins = OriginResolver(store)
     used = {a.subject for a in rows} | {a.object_value for a in rows if a.object_kind == "entity"}
     return KnowledgeDoc(
         head_changeset=store.head(),
         as_of_changeset=changeset,
         as_of=at,
         include_hypotheses=include_hypotheses,
-        assertions=[_record(store, a) for a in rows],
+        assertions=[_record(store, a, origins) for a in rows],
         entities=[e for e in store.entities() if e.id in used],
     )
 
