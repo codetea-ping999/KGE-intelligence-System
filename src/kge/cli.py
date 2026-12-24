@@ -31,6 +31,7 @@ from kge.extract import (
     ReplayLLMClient,
     RuleExtractor,
 )
+from kge.lineage import OriginResolver
 from kge.llm_claude import LLMError
 from kge.models import Assertion, CandidateState, EpistemicType, SourceKind
 from kge.ontology import Ontology
@@ -213,7 +214,8 @@ def _show_knowledge(args: argparse.Namespace, e: Engine) -> int:
     if args.json:
         doc = interchange.knowledge(e.store, args.as_of_changeset, at, include_hypotheses=True)
         if args.all:
-            doc.assertions = [interchange._record(e.store, a) for a in rows]
+            origins = OriginResolver(e.store)
+            doc.assertions = [interchange._record(e.store, a, origins) for a in rows]
         else:
             keep = {a.id for a in rows}
             doc.assertions = [a for a in doc.assertions if a.id in keep]

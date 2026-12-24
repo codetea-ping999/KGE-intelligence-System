@@ -163,6 +163,8 @@ class AddAssertion(_Op):
     extracted_by: str
     approved_by: str
     candidate_id: str | None = None
+    #: the reviewer's reason for accepting ``candidate_id``, kept on the candidate
+    review_reason: str | None = None
     evidence: list[Evidence] = []
     justification: Justification | None = None
 
@@ -173,6 +175,8 @@ class AddEvidence(_Op):
     evidence: list[Evidence]
     approved_by: str
     candidate_id: str | None = None
+    #: the reviewer's reason for accepting ``candidate_id``, kept on the candidate
+    review_reason: str | None = None
 
 
 class Retract(_Op):
@@ -1001,22 +1005,22 @@ class Store:
             for pid in a.justification.premise_ids:
                 self.conn.execute("INSERT INTO justification_premises VALUES (?,?)", (aid, pid))
         if op.candidate_id:
-            self._close_candidate(op.candidate_id, op.approved_by, aid, now)
+            self._close_candidate(op.candidate_id, op.approved_by, aid, now, op.review_reason)
         return aid
 
-    def _close_candidate(self, cid: str, by: str, aid: str, now: dt.datetime) -> None:
+    def _close_candidate(
+        self, cid: str, by: str, aid: str, now: dt.datetime, reason: str | None = None
+    ) -> None:
+        # Keep the reviewer's own words; 'accepted' only marks a policy acceptance.
         self.conn.execute(
-            "UPDATE candidates SET state=?, decided_by=?, reason=COALESCE(reason, 'accepted'),"
+            "UPDATE candidates SET state=?, decided_by=?, reason=COALESCE(?, reason, 'accepted'),"
             " decided_at=?, assertion_id=? WHERE id=?",
-            (CandidateState.ACCEPTED.value, by, now.isoformat(), aid, cid),
+            (CandidateState.ACCEPTED.value, by, reason, now.isoformat(), aid, cid),
         )
-        audit.append(
-            self.conn,
-            now,
-            by,
-            "candidate_decided",
-            {"candidate_id": cid, "state": "accepted", "assertion_id": aid},
-        )
+        payload: dict[str, str] = {"candidate_id": cid, "state": "accepted", "assertion_id": aid}
+        if reason is not None:
+            payload["reason"] = reason
+        audit.append(self.conn, now, by, "candidate_decided", payload)
 
     def _insert_version(self, a: Assertion, now: dt.datetime, cs: int) -> None:
         self.conn.execute(
@@ -1061,7 +1065,9 @@ class Store:
         for ev in op.evidence:
             self._insert_evidence(a.id, ev, cs)
         if op.candidate_id:
-            self._close_candidate(op.candidate_id, op.approved_by, a.id, self.clock.now())
+            self._close_candidate(
+                op.candidate_id, op.approved_by, a.id, self.clock.now(), op.review_reason
+            )
         return a.id
 
     def _apply_retract(self, op: Retract, cs: int, now: dt.datetime) -> str:

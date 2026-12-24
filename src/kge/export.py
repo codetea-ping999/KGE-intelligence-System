@@ -12,6 +12,7 @@ import datetime as dt
 import re
 from decimal import Decimal
 
+from kge.lineage import OriginResolver
 from kge.models import Assertion, EpistemicType, Status
 from kge.store import Store
 
@@ -209,9 +210,13 @@ def to_turtle(store: Store, base: str = DEFAULT_BASE, include_history: bool = Tr
     else:
         assertions = store.active(include_hypotheses=True)
 
+    origins = OriginResolver(store)
     for a in assertions:
         agents.update({a.extracted_by, a.approved_by})
-        w.node(f"kge:{a.id}", _assertion_pairs(a, store.history(a.id)))
+        pairs = _assertion_pairs(a, store.history(a.id))
+        # LLM-derived knowledge stays recognisable even to readers of the RDF alone
+        pairs.append(("kgs:origin", _lit(origins.of(a).value)))
+        w.node(f"kge:{a.id}", pairs)
         for i, ev in enumerate(a.evidence, start=1):
             # one node per evidence record keeps each quote with the source it came from
             ev_pairs = [

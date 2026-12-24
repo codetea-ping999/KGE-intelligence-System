@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from kge import audit
+from kge.lineage import OriginResolver, is_llm_derived
 from kge.models import (
     Assertion,
     CandidateState,
@@ -73,12 +74,16 @@ def metrics(store: Store, now: dt.datetime) -> dict[str, Any]:
     cand_states = {s.value: len(store.candidates(state=s)) for s in CandidateState}
     oldest = max(((now - c.created_at).total_seconds() / 86400 for c in pending), default=0.0)
     llm = sum(1 for a in active if is_llm_actor(a.extracted_by))
+    origins = OriginResolver(store)
+    lineage = sum(1 for a in active if is_llm_derived(origins.of(a)))
     return {
         "active_assertions": len(active),
         "by_type": by_type,
         "candidates": cand_states,
         "pending_oldest_days": round(oldest, 2),
         "llm_derived_ratio": round(llm / len(active), 3) if active else 0.0,
+        # also counts inferences that rest on approved LLM output
+        "llm_lineage_ratio": round(lineage / len(active), 3) if active else 0.0,
         "entities": len(store.entities()),
         "changesets": store.head(),
         "audit_entries": audit.verify(store.conn).entries,

@@ -188,6 +188,11 @@
           ],
           "default": null,
           "title": "Object Label"
+        },
+        "origin": {
+          "$ref": "#/$defs/Origin",
+          "default": "source",
+          "description": "source / human / llm_approved (LLM output a person approved) / llm_lineage (an inference resting on llm_approved knowledge)"
         }
       },
       "required": [
@@ -766,6 +771,16 @@
       ],
       "title": "LiteralValue",
       "type": "object"
+    },
+    "Origin": {
+      "enum": [
+        "source",
+        "human",
+        "llm_approved",
+        "llm_lineage"
+      ],
+      "title": "Origin",
+      "type": "string"
     },
     "Severity": {
       "enum": [

@@ -14,6 +14,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, TextIO
 
+from kge.lineage import LABEL as ORIGIN_LABEL
+from kge.lineage import Origin, OriginResolver, mark
 from kge.models import (
     Assertion,
     CandidateState,
@@ -86,6 +88,11 @@ def recorded(a: Assertion) -> str:
     return a.recorded_at.isoformat(timespec="seconds")
 
 
+def _origin_text(o: Origin) -> str:
+    m = mark(o)
+    return f"{m} {ORIGIN_LABEL[o]}" if m else ORIGIN_LABEL[o]
+
+
 # ---------------------------------------------------------------- kge show (list)
 
 
@@ -94,7 +101,19 @@ def knowledge_table(store: Store, rows: Sequence[Assertion], with_status: bool =
     period and confidence."""
     if not rows:
         return "(該当する知識はありません)"
-    headers = ["ID", "主語", "述語", "目的語", "信頼度", "有効期間", "記録時刻", "出典", "承認"]
+    origins = OriginResolver(store)
+    headers = [
+        "ID",
+        "主語",
+        "述語",
+        "目的語",
+        "信頼度",
+        "有効期間",
+        "記録時刻",
+        "出典",
+        "承認",
+        "由来",
+    ]
     if with_status:
         headers.append("状態")
     parts: list[str] = []
@@ -113,7 +132,8 @@ def knowledge_table(store: Store, rows: Sequence[Assertion], with_status: bool =
                 period(a.valid_from, a.valid_to),
                 recorded(a),
                 source_of(store, a),
-                a.approved_by + (" (LLM抽出)" if is_llm_actor(a.extracted_by) else ""),
+                a.approved_by,
+                mark(origins.of(a)),
             ]
             if with_status:
                 r.append(a.status.value)
@@ -122,7 +142,9 @@ def knowledge_table(store: Store, rows: Sequence[Assertion], with_status: bool =
     counts = " / ".join(
         f"{TYPE_LABEL[et]} {sum(a.epistemic_type is et for a in rows)}" for et in TYPE_ORDER
     )
-    return "\n\n".join(parts) + f"\n\n計 {len(rows)} 件（{counts}）"
+    used = [o for o in Origin if o is not Origin.SOURCE and any(origins.of(a) is o for a in rows)]
+    legend = "".join(f"\n{mark(o)} = {ORIGIN_LABEL[o]}" for o in used)
+    return "\n\n".join(parts) + f"\n\n計 {len(rows)} 件（{counts}）" + legend
 
 
 def assertion_card(store: Store, history: Sequence[Assertion]) -> str:
@@ -137,6 +159,7 @@ def assertion_card(store: Store, history: Sequence[Assertion]) -> str:
         f"  記録時刻: {recorded(cur)}"
         + (f"  置換時刻: {cur.superseded_at.isoformat()}" if cur.superseded_at else ""),
         f"  抽出:     {cur.extracted_by}   承認: {cur.approved_by}",
+        f"  由来:     {_origin_text(OriginResolver(store).of(cur))}",
         f"  出典:     {source_of(store, cur)}",
     ]
     for ev in cur.evidence:
@@ -225,6 +248,7 @@ class ImpactNode:
     valid_from: dt.date | None
     valid_to: dt.date | None
     rule_id: str | None = None
+    origin: str = Origin.SOURCE.value
     #: other affected premises this inference also depends on (it is shown only once)
     also_via: list[str] = field(default_factory=list)
     children: list[ImpactNode] = field(default_factory=list)
@@ -239,6 +263,7 @@ class ImpactNode:
             "valid_from": self.valid_from.isoformat() if self.valid_from else None,
             "valid_to": self.valid_to.isoformat() if self.valid_to else None,
             "rule_id": self.rule_id,
+            "origin": self.origin,
             "also_via": self.also_via,
             "children": [c.to_dict() for c in self.children],
         }
@@ -247,6 +272,7 @@ class ImpactNode:
 def impact_tree(store: Store, rep: ImpactReport) -> ImpactNode:
     """Arrange an impact report as a tree: each dependent hangs under the premise through
     which it was first reached; other affected premises are listed in ``also_via``."""
+    origins = OriginResolver(store)
 
     def node(aid: str) -> ImpactNode:
         a = store.get_assertion(aid)
@@ -260,6 +286,7 @@ def impact_tree(store: Store, rep: ImpactReport) -> ImpactNode:
             valid_from=a.valid_from,
             valid_to=a.valid_to,
             rule_id=a.justification.rule_id if a.justification else None,
+            origin=origins.of(a).value,
         )
 
     root = node(rep.root)
@@ -280,8 +307,9 @@ def render_tree(root: ImpactNode, entities: Sequence[str] = ()) -> str:
         how = f", {n.rule_id}" if n.rule_id else ""
         extra = f"  (ほかの前提: {', '.join(n.also_via)})" if n.also_via else ""
         when = f" [{period(n.valid_from, n.valid_to)}]" if n.valid_from or n.valid_to else ""
+        m = mark(Origin(n.origin))
         return (
-            f"{n.assertion_id} {n.statement}{when}"
+            f"{n.assertion_id}{' ' + m if m else ''} {n.statement}{when}"
             f" ({n.epistemic_type}, conf={n.confidence}{how}){extra}"
         )
 
