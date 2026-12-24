@@ -119,3 +119,6 @@ def test_cli_json_show_has_origin(tmp_path, capsys) -> None:  # type: ignore[no-
     assert main(["--db", str(db), "--ontology", onto, "--json", "show"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert {a["id"]: a["origin"] for a in out["assertions"]}[aid] == "llm_approved"
+    assert main(["--db", str(db), "--ontology", onto, "--json", "show", aid]) == 0
+    versions = json.loads(capsys.readouterr().out)
+    assert versions and all(v["origin"] == "llm_approved" for v in versions)

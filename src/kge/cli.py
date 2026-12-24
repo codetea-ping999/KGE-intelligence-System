@@ -187,7 +187,8 @@ def cmd_show(args: argparse.Namespace) -> int:
         if not hist:
             return _not_found(args, f"unknown assertion {args.id}")
         if args.json:
-            _print_json([h.model_dump(mode="json") for h in hist])
+            origin = OriginResolver(e.store).of(hist[-1]).value
+            _print_json([{**h.model_dump(mode="json"), "origin": origin} for h in hist])
         else:
             print(views.assertion_card(e.store, hist))
     return 0
