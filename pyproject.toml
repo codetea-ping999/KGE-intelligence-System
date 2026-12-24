@@ -10,7 +10,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-claude = ["anthropic>=1.15,<2"]
+claude = ["anthropic>=2.22.0,<3"]
 
 [project.scripts]
 kge = "kge.cli:main"
