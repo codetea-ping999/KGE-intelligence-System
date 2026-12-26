@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="540" viewBox="0 0 1200 540" role="img" aria-labelledby="title desc">
+  <title id="title">KGE Intelligence System — Evidence before acceptance.</title>
+  <desc id="desc">Research proof of concept for knowledge graph engineering. LLM-derived candidates remain separate until a validation gate and human review. Accepted assertions distinguish facts, inferences and hypotheses, record sources, and preserve the change history. This is a conceptual workflow, not a screenshot.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#121f2c"/>
+      <stop offset=".65" stop-color="#10212b"/>
+      <stop offset="1" stop-color="#142a29"/>
+    </linearGradient>
+    <pattern id="dots" width="26" height="26" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="1" fill="#88b6b2" opacity=".13"/>
+    </pattern>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#efd6a5"/><stop offset="1" stop-color="#cba66c"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M1 1L9 5 1 9" stroke="#83c5b6" fill="none" stroke-width="1.7" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="540" rx="24" fill="url(#bg)"/>
+  <rect x="1" y="1" width="1198" height="538" rx="23" fill="none" stroke="#405451" stroke-width="2"/>
+  <rect x="632" y="16" width="552" height="508" rx="16" fill="url(#dots)"/>
+  <g font-family="Arial, Helvetica, sans-serif">
+    <!-- Project identity: an evidence edge entering an assertion graph. -->
+    <g transform="translate(48 48)">
+      <rect width="64" height="64" rx="17" fill="#304039" stroke="#857955" stroke-width="1.4"/>
+      <g fill="none" stroke="#e7c98a" stroke-width="2.1" stroke-linecap="round">
+        <path d="M20 20L46 32 20 44 20 20M32 26l0 12"/>
+        <circle cx="20" cy="20" r="5" fill="#304039"/><circle cx="46" cy="32" r="6" fill="#304039"/><circle cx="20" cy="44" r="5" fill="#304039"/>
+      </g>
+    </g>
+    <text x="130" y="73" fill="#edcf99" font-size="15" font-weight="700" letter-spacing="1.9">KNOWLEDGE GRAPH ENGINEERING</text>
+    <text x="130" y="98" fill="#a9c2c5" font-size="16">Open-source research PoC</text>
+    <text x="48" y="173" fill="#f4f8f8" font-size="53" font-weight="700" letter-spacing="-1.7">KGE Intelligence</text>
+    <text x="48" y="237" fill="#f4f8f8" font-size="53" font-weight="700" letter-spacing="-1.7">System</text>
+    <text x="49" y="292" fill="#d9e8e5" font-size="26" font-weight="700" letter-spacing="-.3">Evidence before acceptance.</text>
+    <text x="49" y="326" fill="#acc2c2" font-size="20">Trace what is known, why it is known,</text>
+    <text x="49" y="354" fill="#acc2c2" font-size="20">and how it changed over time.</text>
+    <g font-size="15" font-weight="700">
+      <rect x="48" y="385" width="121" height="35" rx="17.5" fill="#203a38" stroke="#466f64"/>
+      <circle cx="65" cy="402.5" r="3.8" fill="#94e1bd"/>
+      <text x="77" y="408" fill="#d6efe4">Local store</text>
+      <rect x="179" y="385" width="143" height="35" rx="17.5" fill="#203a38" stroke="#466f64"/>
+      <circle cx="196" cy="402.5" r="3.8" fill="#94e1bd"/>
+      <text x="208" y="408" fill="#d6efe4">Version history</text>
+      <rect x="332" y="385" width="133" height="35" rx="17.5" fill="#203a38" stroke="#466f64"/>
+      <circle cx="349" cy="402.5" r="3.8" fill="#94e1bd"/>
+      <text x="361" y="408" fill="#d6efe4">RDF / PROV-O</text>
+    </g>
+    <path d="M48 456H545" stroke="#38514e"/>
+    <text x="48" y="486" fill="#cedbd7" font-size="15" font-weight="700">Python 3.12+  ·  SQLite  ·  Apache-2.0</text>
+    <text x="48" y="512" fill="#9db3b0" font-size="14">Replay demo works offline after dependency setup.</text>
+
+    <!-- Evidence gate: LLM path specifically, not deterministic extraction policy. -->
+    <rect x="584" y="43" width="568" height="454" rx="21" fill="#13252e" stroke="#537069"/>
+    <text x="609" y="77" fill="#d6c095" font-size="14" font-weight="700" letter-spacing="1.9">LLM-DERIVED KNOWLEDGE PATH</text>
+    <text x="1128" y="77" text-anchor="end" fill="#9db3b3" font-size="13">Workflow overview</text>
+
+    <g>
+      <rect x="609" y="100" width="155" height="76" rx="10" fill="#25343a" stroke="#65766f"/>
+      <g transform="translate(623 114)" stroke="#c4cfc3" fill="none" stroke-width="1.5">
+        <path d="M0 0h25v27H0zM6 8h13m-13 5h13m-13 5h9" stroke-linecap="round"/>
+      </g>
+      <text x="657" y="133" fill="#f0f4f1" font-size="17" font-weight="700">Source</text>
+      <text x="625" y="157" fill="#b1c2bb" font-size="14">Document + quote</text>
+      <path d="M765 138h23" stroke="#83c5b6" stroke-width="1.8" marker-end="url(#arrow)" fill="none"/>
+      <rect x="792" y="100" width="336" height="76" rx="10" fill="#293b3d" stroke="#b6a274" stroke-width="1.4" stroke-dasharray="5 3"/>
+      <text x="810" y="128" fill="#efd6a5" font-size="17" font-weight="700">Candidate (not accepted)</text>
+      <text x="810" y="154" fill="#c1d1c9" font-size="14">LLM output is held in staging.</text>
+    </g>
+    <path d="M960 178v18" stroke="#83c5b6" stroke-width="1.8" marker-end="url(#arrow)" fill="none"/>
+
+    <rect x="609" y="200" width="519" height="84" rx="10" fill="#274143" stroke="#608e84"/>
+    <text x="627" y="229" fill="#d6fff0" font-size="19" font-weight="700">Validation gate</text>
+    <text x="627" y="256" fill="#c1d9ce" font-size="15">Schema   ·   Evidence   ·   Duplicates   ·   Conflicts</text>
+    <g transform="translate(1098 216)" stroke="#a5dac3" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="0" cy="7" r="11"/><path d="m-4 7 3 3 6-7"/>
+    </g>
+    <path d="M727 286v20" stroke="#83c5b6" stroke-width="1.8" marker-end="url(#arrow)" fill="none"/>
+
+    <rect x="609" y="311" width="236" height="75" rx="10" fill="#3d4036" stroke="#ad986b"/>
+    <text x="625" y="339" fill="#efd6a5" font-size="17" font-weight="700">Human review</text>
+    <text x="625" y="363" fill="#d2ccba" font-size="14">Accept / reject / defer</text>
+    <path d="M847 348h27" stroke="#83c5b6" stroke-width="1.8" marker-end="url(#arrow)" fill="none"/>
+    <text x="975" y="303" text-anchor="middle" fill="#a8c9b7" font-size="12">Approved changes</text>
+    <rect x="878" y="311" width="250" height="75" rx="10" fill="#24483f" stroke="#6b9f88"/>
+    <text x="894" y="339" fill="#e3faed" font-size="17" font-weight="700">Commit + reasoner</text>
+    <text x="894" y="363" fill="#bfd8cb" font-size="14">Append-only versions</text>
+
+    <path d="M1003 388v16" stroke="#83c5b6" stroke-width="1.8" marker-end="url(#arrow)" fill="none"/>
+    <rect x="609" y="407" width="519" height="66" rx="10" fill="#1d3439" stroke="#436d65"/>
+    <text x="625" y="432" fill="#d7e9e0" font-size="14" font-weight="700">Accepted assertions are explicitly typed</text>
+    <g font-size="14" font-weight="700">
+      <circle cx="633" cy="451" r="4" fill="#8ee1b0"/><text x="644" y="456" fill="#d2eddf">FACT</text>
+      <circle cx="748" cy="451" r="4" fill="#84bbd0"/><text x="759" y="456" fill="#d5e7f1">INFERENCE</text>
+      <circle cx="903" cy="451" r="4" fill="#eac683"/><text x="914" y="456" fill="#f0dfb9">HYPOTHESIS</text>
+    </g>
+    <text x="1128" y="518" text-anchor="end" fill="#9db3b0" font-size="13">Traceable evidence · Hash-chain audit · As-of queries</text>
+  </g>
+</svg>

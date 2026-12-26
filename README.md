@@ -1,17 +1,28 @@
 # KGE-intelligence-System
 
+![KGE Intelligence System: LLM抽出候補を検証・人の承認・履歴管理へつなぐ知識グラフの概念図](docs/assets/kge-hero.svg)
+
+**AI の出力をそのまま確定せず、出典・検証・判断の履歴を辿る。**
+
 Knowledge Graph Engineering（KGE）の研究用 PoC です。知識の抽出・統合・検証・バージョン管理・継続的品質保証をひとつにまとめた最小構成です。
 設計の背景は [DESIGN.md](DESIGN.md) を参照してください。
 
 ## すぐ試す
+
+以下の `make` コマンドには Python 3.12 以上・`uv`・`make` が必要です。リポジトリ同梱の架空データ・録画済み応答を使う再現可能なデモです。依存関係のセットアップ後はオフラインで動作し、Claude API のキーは不要です。
 
 ```bash
 make setup      # uv で依存を固定バージョンのまま導入（初回のみネットワークが必要）
 make check      # ruff + mypy(strict) + pytest
 make demo       # 参照シナリオを実行して build/demo.db を作る
 make qa         # 品質ゲート（不変条件・指標・golden 回帰）。違反があれば非ゼロで終了
+make report     # デモの HTML レポートを build/report.html に出力
 make repro      # デモを2回実行し、出力がバイト単位で一致することを確認
 ```
+
+生成された `build/report.html` はブラウザで開くだけで読める、静的なレポートです（編集用UIではありません）。事実・推論・仮説、出典、レビュー待ち候補、変更履歴と品質チェックを確認できます。実データの取り込み・共有には別途、出典の権利と公開範囲の確認が必要です。
+
+本体は [Apache-2.0](LICENSE)。CLI・Python API・RDF/PROV-O 出力を備えた研究用 PoC であり、本番運用や事実の完全性を保証するものではありません。[既知の制約](#既知の制約poc-の範囲外)も参照してください。
 
 `uv` がない場合は `pip install -r requirements.lock && pip install -e '.[claude]'` でも動きます（Python 3.12 以上）。
 Docker なら `docker build -t kge-poc . && docker run --rm kge-poc` でデモが流れます。
